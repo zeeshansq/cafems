@@ -63,9 +63,13 @@
             data-pwd="admin123!@#" id="btnCredCafeAdmin">
             <i class="bi bi-shop me-1"></i>Cafe Manager
           </button>
-          <button type="button" class="btn btn-sm btn-quick-login" data-email="staff@cafems.local"
+          <button type="button" class="btn btn-sm btn-quick-login" data-email="staff@democafe.com"
             data-pwd="admin123!@#" id="btnCredCafeStaff">
             <i class="bi bi-person-badge me-1"></i>Cafe Counter Staff
+          </button>
+          <button type="button" class="btn btn-sm btn-quick-login" data-email="muhammad.ali@democafe.com"
+            data-pwd="user123!@#" id="btnCredEmployee">
+            <i class="bi bi-person me-1"></i>Normal User
           </button>
         </div>
       </div>
@@ -159,18 +163,8 @@
   </div>
 
 </div>
-
-{# Toast container #}
-<div id="toastContainer" class="toast-container" role="status" aria-live="polite"></div>
-
-{# Django messages #}
-{% for message in messages %}
-<div data-toast="{{ message.tags|default:'info' }}" data-toast-message="{{ message|escapejs }}" hidden></div>
-{% endfor %}
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
-<script src="{% static 'js/app.js' %}"></script>
 <script src="{% static 'accounts/js/login.js' %}"></script>
 {% endblock %}

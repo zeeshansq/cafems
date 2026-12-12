@@ -2,10 +2,15 @@
 """Django's command-line utility for administrative tasks."""
 import os
 import sys
+from pathlib import Path
 
 
 def main():
     """Run administrative tasks."""
+    env_file = Path(__file__).resolve().parent / ".env"
+    if env_file.exists():
+        import environ
+        environ.Env.read_env(env_file)
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "cafems.settings.development")
     try:
         from django.core.management import execute_from_command_line

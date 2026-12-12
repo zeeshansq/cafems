@@ -12,6 +12,7 @@ environ.Env.read_env(BASE_DIR / ".env")
 
 # ─── Security ────────────────────────────────────────────────────────────────
 SECRET_KEY = env("SECRET_KEY")
+DEBUG = env.bool("DEBUG", default=False)
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 ENABLE_DEMO_LOGIN = env.bool("ENABLE_DEMO_LOGIN", default=True)
@@ -97,8 +98,31 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 
+# ─── Database & Cache ────────────────────────────────────────────────────────
+DATABASES = {
+    "default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}"),
+}
+
+REDIS_URL = env("REDIS_URL", default="")
+USE_REDIS_CACHE = env.bool("USE_REDIS_CACHE", default=bool(REDIS_URL))
+if USE_REDIS_CACHE and REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "KEY_PREFIX": env("CACHE_KEY_PREFIX", default="cafems"),
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "cafems-local-cache",
+        }
+    }
+
 # ─── Internationalisation & Pakistani Date/Time Formatting ─────────────────────
-LANGUAGE_CODE = "en-us"
+LANGUAGE_CODE = env("LANGUAGE_CODE", default="en-us")
 TIME_ZONE = env("TIME_ZONE", default="Asia/Karachi")
 USE_I18N = True
 USE_TZ = True
@@ -112,12 +136,12 @@ TIME_FORMAT = "h:i A"
 USE_L10N = False
 
 # ─── Static & Media ───────────────────────────────────────────────────────────
-STATIC_URL = "/static/"
-STATIC_ROOT = BASE_DIR / "staticfiles"
+STATIC_URL = env("STATIC_URL", default="/static/")
+STATIC_ROOT = Path(env("STATIC_ROOT", default=str(BASE_DIR / "staticfiles")))
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
-MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
+MEDIA_URL = env("MEDIA_URL", default="/media/")
+MEDIA_ROOT = Path(env("MEDIA_ROOT", default=str(BASE_DIR / "media")))
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -130,15 +154,15 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
-    "PAGE_SIZE": 25,
+    "PAGE_SIZE": env.int("API_PAGE_SIZE", default=25),
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
     ],
 }
 
 # ─── Celery ───────────────────────────────────────────────────────────────────
-CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
-CELERY_RESULT_BACKEND = "django-db"
+CELERY_BROKER_URL = env("CELERY_BROKER_URL", default=REDIS_URL or "redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", default="django-db")
 CELERY_CACHE_BACKEND = "django-cache"
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_ENABLE_UTC = True
@@ -147,7 +171,7 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 CELERY_TASK_TRACK_STARTED = True
-CELERY_TASK_TIME_LIMIT = 30 * 60  # 30 minutes
+CELERY_TASK_TIME_LIMIT = env.int("CELERY_TASK_TIME_LIMIT", default=30 * 60)
 
 # ─── Email ────────────────────────────────────────────────────────────────────
 EMAIL_BACKEND = env(
@@ -157,14 +181,18 @@ EMAIL_BACKEND = env(
 EMAIL_HOST = env("EMAIL_HOST", default="localhost")
 EMAIL_PORT = env.int("EMAIL_PORT", default=587)
 EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_USE_SSL = env.bool("EMAIL_USE_SSL", default=False)
 EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="CafeMS <noreply@cafems.com>")
+SERVER_EMAIL = env("SERVER_EMAIL", default=DEFAULT_FROM_EMAIL)
 
-# ─── Session ──────────────────────────────────────────────────────────────────
-SESSION_COOKIE_AGE = 86400 * 7  # 7 days
+# ─── Session & Cookies ────────────────────────────────────────────────────────
+SESSION_COOKIE_AGE = env.int("SESSION_COOKIE_AGE", default=86400 * 7)  # 7 days
 SESSION_SAVE_EVERY_REQUEST = True
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_COOKIE_NAME = env("SESSION_COOKIE_NAME", default="cafems_sessionid")
+CSRF_COOKIE_NAME = env("CSRF_COOKIE_NAME", default="cafems_csrftoken")
 
 # ─── File Uploads ─────────────────────────────────────────────────────────────
 MAX_UPLOAD_SIZE = env.int("MAX_UPLOAD_SIZE", default=5 * 1024 * 1024)  # 5 MB
@@ -172,6 +200,10 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = MAX_UPLOAD_SIZE + 1024
 ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"]
 
 # ─── Logging ──────────────────────────────────────────────────────────────────
+LOG_LEVEL = env("LOG_LEVEL", default="INFO")
+DJANGO_LOG_LEVEL = env("DJANGO_LOG_LEVEL", default="INFO")
+CAFEMS_LOG_LEVEL = env("CAFEMS_LOG_LEVEL", default="INFO")
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -193,12 +225,12 @@ LOGGING = {
     },
     "root": {
         "handlers": ["console"],
-        "level": "INFO",
+        "level": LOG_LEVEL,
     },
     "loggers": {
-        "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
-        "cafems": {"handlers": ["console"], "level": "DEBUG", "propagate": False},
-        "celery": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "django": {"handlers": ["console"], "level": DJANGO_LOG_LEVEL, "propagate": False},
+        "cafems": {"handlers": ["console"], "level": CAFEMS_LOG_LEVEL, "propagate": False},
+        "celery": {"handlers": ["console"], "level": LOG_LEVEL, "propagate": False},
     },
 }
 
@@ -206,12 +238,12 @@ LOGGING = {
 CAFEMS = {
     "SITE_NAME": env("SITE_NAME", default="CafeMS"),
     "SITE_DOMAIN": env("SITE_DOMAIN", default="localhost"),
-    "CURRENCY": "PKR",
+    "CURRENCY": env("CAFEMS_CURRENCY", default="PKR"),
     # Lunch token cutoff: requests must be submitted 1 day before, by 14:00 PKT
-    "TOKEN_REQUEST_CUTOFF_HOUR": 14,
-    "TOKEN_REQUEST_CUTOFF_MINUTE": 0,
+    "TOKEN_REQUEST_CUTOFF_HOUR": env.int("TOKEN_REQUEST_CUTOFF_HOUR", default=14),
+    "TOKEN_REQUEST_CUTOFF_MINUTE": env.int("TOKEN_REQUEST_CUTOFF_MINUTE", default=0),
     # Max tokens per employee per day (configurable per tenant via Tenant model)
-    "MAX_TOKENS_PER_DAY": 3,
+    "MAX_TOKENS_PER_DAY": env.int("MAX_TOKENS_PER_DAY", default=3),
     # Bill workflow states
     "BILL_STATUS_DRAFT": "draft",
     "BILL_STATUS_REVIEWED": "reviewed",
