@@ -32,6 +32,18 @@ jobs:
         run: |
           pytest
 
+      - name: Verify Production Settings & Collectstatic
+        env:
+          SECRET_KEY: 'django-insecure-ci-testing-key-cafems-test-suite-2026'
+          DEBUG: 'False'
+          DJANGO_SETTINGS_MODULE: 'cafems.settings.production'
+          DATABASE_URL: 'sqlite:///ci_dummy.sqlite3'
+          ALLOWED_HOSTS: 'localhost,127.0.0.1'
+          USE_REDIS_CACHE: 'False'
+        run: |
+          python manage.py check
+          python manage.py collectstatic --noinput --clear
+
   deploy:
     name: Deploy to Oracle VPS
     needs: test
