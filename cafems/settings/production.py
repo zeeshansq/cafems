@@ -35,8 +35,5 @@ STORAGES = {
     },
     "staticfiles": {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
-        "OPTIONS": {
-            "manifest_strict": env.bool("WHITENOISE_MANIFEST_STRICT", default=False),  # noqa: F405
-        },
     },
 }
