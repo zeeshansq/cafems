@@ -29,12 +29,14 @@ CSRF_TRUSTED_ORIGINS = env.list(  # noqa: F405
 
 # Static files served by WhiteNoise (Django 5.2+ STORAGES)
 MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")  # noqa: F405
-WHITENOISE_MANIFEST_STRICT = env.bool("WHITENOISE_MANIFEST_STRICT", default=False)  # noqa: F405
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
     },
     "staticfiles": {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+        "OPTIONS": {
+            "manifest_strict": env.bool("WHITENOISE_MANIFEST_STRICT", default=False),  # noqa: F405
+        },
     },
 }
