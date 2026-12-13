@@ -59,6 +59,20 @@ class TeaItemSale(TenantModel):
         db_index=True,
         help_text=_("Unique reference grouping items of a single checkout order"),
     )
+    amount_tendered = models.DecimalField(
+        _("amount tendered"),
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    change_returned = models.DecimalField(
+        _("change returned"),
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
     note = models.CharField(_("note"), max_length=200, blank=True)
 
     class Meta:

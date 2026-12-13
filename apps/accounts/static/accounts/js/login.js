@@ -71,33 +71,7 @@
     setTimeout(() => emailInput.focus(), 200);
   }
 
-  // ── 5. Submit Button Loading State ─────────────────────────────────────
-  const form      = document.getElementById('loginForm');
-  const submitBtn = document.getElementById('loginSubmitBtn');
-  const btnText   = document.getElementById('loginBtnText');
-
-  if (form && submitBtn) {
-    form.addEventListener('submit', () => {
-      const emailVal = emailInput?.value.trim();
-      const pwdVal   = pwdInput?.value;
-
-      if (!emailVal || !pwdVal) return;
-
-      submitBtn.disabled = true;
-      if (btnText) {
-        btnText.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Authenticating…';
-      }
-
-      setTimeout(() => {
-        submitBtn.disabled = false;
-        if (btnText) {
-          btnText.innerHTML = '<span>Sign In to Cafeteria</span><i class="bi bi-arrow-right-short ms-1 fs-4 align-middle"></i>';
-        }
-      }, 8000);
-    });
-  }
-
-  // ── 6. Keyboard Shortcut: Enter Submits ───────────────────────────────
+  // ── 5. Keyboard Shortcut: Enter Submits ───────────────────────────────
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') {
       const f = document.getElementById('loginForm');
@@ -105,17 +79,7 @@
     }
   });
 
-  // ── 7. Render Django Messages Toast ────────────────────────────────────
-  document.querySelectorAll('[data-toast]').forEach(el => {
-    const type = el.dataset.toast;
-    const msg  = el.dataset.toastMessage;
-    if (msg && window.ToastManager) {
-      ToastManager.show(msg, type);
-    }
-    el.remove();
-  });
-
-  // ── 8. Optimized Upward Floating Food Icons Background Generator ───────
+  // ── 6. Optimized Upward Floating Food Icons Background Generator ───────
   const foodRainContainer = document.getElementById('foodIconRain');
   if (foodRainContainer) {
     const foodIcons = [

@@ -175,12 +175,8 @@ class TokenIssueView(StaffRequiredMixin, TemplateView):
         else:
             target_date = today
 
-        # Check if lunch menu main item is configured for target_date
-        try:
-            estimate = DailyLunchEstimate.objects.get(tenant=tenant, date=target_date)
-            is_menu_configured = bool(estimate.dish_name and estimate.dish_name.strip())
-        except DailyLunchEstimate.DoesNotExist:
-            is_menu_configured = False
+        from apps.core.exceptions import CafeMSError
+        from .services import issue_lunch_token
 
         form = TokenIssueForm(request.POST, tenant=tenant)
 
@@ -197,129 +193,30 @@ class TokenIssueView(StaffRequiredMixin, TemplateView):
         extra_sweet = int(form.cleaned_data.get("extra_sweet_qty") or request.POST.get("extra_sweet_qty") or 0)
         is_roti_override = bool(form.cleaned_data.get("roti_override") or request.POST.get("roti_override"))
 
-        if not is_menu_configured and not is_roti_override:
-            msg = f"Issuance Restricted: Daily lunch menu item has not been entered for {target_date}. Please configure the daily menu before issuing tokens."
-            if request.headers.get("HX-Request"):
-                return JsonResponse({"error": msg}, status=400)
-            messages.error(request, msg)
-            return redirect(f"/tokens/issue/?date={target_date}" if target_date != today else "tokens:issue")
-
-        # Check Acknowledged Close Requests for target_date
-        from apps.requests_app.models import TokenOpenCloseRequest, RequestType, RequestStatus
-        close_req = TokenOpenCloseRequest.objects.filter(
-            tenant=tenant,
-            employee=employee,
-            request_type=RequestType.CLOSE,
-            status=RequestStatus.ACKNOWLEDGED,
-            date_range_start__lte=target_date,
-            date_range_end__gte=target_date,
-        ).first()
-
-        if close_req and not is_roti_override:
-            msg = f"Issuance Restricted: Token service is Closed via Request #{close_req.pk} for {employee.full_name} ({close_req.date_range_start} to {close_req.date_range_end}). Authorize Staff Override to issue."
-            if request.headers.get("HX-Request"):
-                return JsonResponse({"error": msg}, status=400)
-            messages.error(request, msg)
-            return redirect(f"/tokens/issue/?date={target_date}" if target_date != today else "tokens:issue")
-
-        # Check Roti-Open lock (staff override is ONLY required if requesting Lunch Tokens or Extra Sweet)
-        if employee.is_roti_open and (token_qty > 0 or extra_sweet > 0) and not is_roti_override:
-            msg = f"{employee.full_name} is Roti-Open. Authorize staff override to issue Lunch Tokens or Extra Sweet."
-            if request.headers.get("HX-Request"):
-                return JsonResponse({"error": msg}, status=400)
-            messages.error(request, msg)
-            return redirect(f"/tokens/issue/?date={target_date}" if target_date != today else "tokens:issue")
-
-        # Check Temp Close lock
-        if employee.is_temp_close and not is_roti_override:
-            msg = f"{employee.full_name} is Temp Close / Closed Today. Authorize staff override."
-            if request.headers.get("HX-Request"):
-                return JsonResponse({"error": msg}, status=400)
-            messages.error(request, msg)
-            return redirect(f"/tokens/issue/?date={target_date}" if target_date != today else "tokens:issue")
-
-        # Check existing token today for this employee
-        existing_token = LunchToken.objects.filter(
-            tenant=tenant, employee=employee, date=target_date, status=TokenStatus.ISSUED
-        ).first()
-
-        if existing_token:
-            if not is_roti_override:
-                msg = f"Token Already Issued! {employee.full_name} has already received a lunch token today. Enable override to update."
-                if request.headers.get("HX-Request"):
-                    return JsonResponse({"error": msg}, status=400)
-                messages.error(request, msg)
-                return redirect(f"/tokens/issue/?date={target_date}" if target_date != today else "tokens:issue")
-
-            # Override & update existing record in-place
-            existing_token.token_qty = token_qty
-            existing_token.extra_roti_qty = extra_roti
-            existing_token.extra_sweet_qty = extra_sweet
-            existing_token.roti_override = True
-            existing_token.save()
-
-            AuditLog.objects.create(
-                tenant=tenant,
-                actor=request.user,
-                action="update_existing_token_override",
-                model_name="LunchToken",
-                object_id=str(existing_token.pk),
-                note=f"Overrode/updated token #{existing_token.token_number} for {employee.full_name} on {target_date} (Token Qty: {token_qty}, Roti: {extra_roti}, Sweet: {extra_sweet})",
-            )
-
-            messages.success(request, f"Updated & overrode existing Token #{existing_token.token_number} for {employee.full_name} on {target_date}.")
-            return redirect(f"/tokens/issue/?date={target_date}" if target_date != today else "tokens:issue")
-
-        # Get estimate for this day
         try:
-            estimate = DailyLunchEstimate.objects.get(tenant=tenant, date=target_date)
-            if not estimate.is_locked:
-                estimate.is_locked = True
-                estimate.save(update_fields=["is_locked"])
-        except DailyLunchEstimate.DoesNotExist:
-            estimate = None
-
-        today_issuance_count = LunchToken.objects.filter(
-            tenant=tenant, date=target_date
-        ).count()
-
-        token = LunchToken.objects.create(
-            tenant=tenant,
-            date=target_date,
-            employee=employee,
-            token_number=today_issuance_count + 1,
-            token_qty=token_qty,
-            issued_by=request.user,
-            extra_roti_qty=extra_roti,
-            extra_sweet_qty=extra_sweet,
-            status=TokenStatus.ISSUED,
-            roti_override=is_roti_override,
-            daily_estimate=estimate,
-        )
-
-        # If Roti-Open override — log it
-        if is_roti_override:
-            AuditLog.objects.create(
+            result = issue_lunch_token(
                 tenant=tenant,
                 actor=request.user,
-                action="roti_open_override",
-                model_name="LunchToken",
-                object_id=str(token.pk),
-                note=f"Roti-Open override for {employee.full_name} on {target_date}",
+                employee=employee,
+                target_date=target_date,
+                token_qty=token_qty,
+                extra_roti=extra_roti,
+                extra_sweet=extra_sweet,
+                roti_override=is_roti_override,
             )
+        except CafeMSError as exc:
+            if request.headers.get("HX-Request"):
+                return JsonResponse({"error": exc.message}, status=400)
+            messages.error(request, exc.message)
+            return redirect(f"/tokens/issue/?date={target_date}" if target_date != today else "tokens:issue")
 
-        # Create notification for employee (if they have a user account)
-        if employee.user:
-            from apps.notifications.services import create_notification
-            from apps.notifications.models import NotificationType
-            create_notification(
-                tenant=tenant,
-                recipient=employee.user,
-                notification_type=NotificationType.SYSTEM,
-                title="Lunch Token Issued",
-                message=f"Token #{token.token_number} ({token.token_qty} token/s) issued for {target_date}.",
-                actor=request.user,
+        token = result.token
+        if result.was_override_update:
+            messages.success(
+                request,
+                f"Updated & overrode existing Token #{token.token_number} for {employee.full_name} on {target_date}.",
             )
+            return redirect(f"/tokens/issue/?date={target_date}" if target_date != today else "tokens:issue")
 
         receipt_url = reverse_lazy("tokens:token_receipt", kwargs={"pk": token.pk})
 

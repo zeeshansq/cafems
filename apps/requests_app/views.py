@@ -64,31 +64,18 @@ class RequestDetailView(StaffRequiredMixin, DetailView):
 class RequestAcknowledgeView(StaffRequiredMixin, View):
     """Acknowledge (approve) a pending request."""
     def post(self, request, pk):
+        from django.http import Http404
+        from apps.core.exceptions import NotFoundError
+        from .services import acknowledge_request
+
         tenant = getattr(request, "tenant", None)
-        req = get_object_or_404(TokenOpenCloseRequest, pk=pk, tenant=tenant, status=RequestStatus.PENDING)
         form = RequestAcknowledgeForm(request.POST)
 
         if form.is_valid():
-            req.status = RequestStatus.ACKNOWLEDGED
-            req.acknowledged_by = request.user
-            req.acknowledged_at = timezone.now()
-            req.save(update_fields=["status", "acknowledged_by", "acknowledged_at"])
-
-            # Notify employee
-            employee = req.employee
-            if employee.user:
-                from apps.notifications.services import create_notification
-                from apps.notifications.models import NotificationType
-                create_notification(
-                    tenant=tenant,
-                    recipient=employee.user,
-                    notification_type=NotificationType.REQUEST_ACKNOWLEDGED,
-                    title=f"Request {req.get_request_type_display()} Acknowledged",
-                    message=f"Your {req.get_request_type_display().lower()} request for {req.date_range_start} – {req.date_range_end} has been acknowledged.",
-                    link=f"/requests/my/",
-                    actor=request.user,
-                )
-
+            try:
+                acknowledge_request(tenant=tenant, pk=pk, actor=request.user)
+            except NotFoundError as exc:
+                raise Http404(exc.message) from exc
             messages.success(request, f"Request #{pk} acknowledged.")
         else:
             messages.error(request, "Failed to acknowledge request.")
@@ -99,30 +86,16 @@ class RequestAcknowledgeView(StaffRequiredMixin, View):
 class RequestRejectView(StaffRequiredMixin, View):
     """Reject a pending request with a reason."""
     def post(self, request, pk):
+        from django.http import Http404
+        from apps.core.exceptions import NotFoundError
+        from .services import reject_request
+
         tenant = getattr(request, "tenant", None)
-        req = get_object_or_404(TokenOpenCloseRequest, pk=pk, tenant=tenant, status=RequestStatus.PENDING)
-        reason = request.POST.get("rejection_reason", "").strip()
-        req.status = RequestStatus.REJECTED
-        req.acknowledged_by = request.user
-        req.acknowledged_at = timezone.now()
-        req.rejection_reason = reason
-        req.save(update_fields=["status", "acknowledged_by", "acknowledged_at", "rejection_reason"])
-
-        # Notify employee
-        employee = req.employee
-        if employee.user:
-            from apps.notifications.services import create_notification
-            from apps.notifications.models import NotificationType
-            create_notification(
-                tenant=tenant,
-                recipient=employee.user,
-                notification_type=NotificationType.REQUEST_REJECTED,
-                title="Request Rejected",
-                message=f"Your {req.get_request_type_display().lower()} request has been rejected. Reason: {reason or 'Not specified'}",
-                link="/requests/my/",
-                actor=request.user,
-            )
-
+        reason = request.POST.get("rejection_reason", "")
+        try:
+            reject_request(tenant=tenant, pk=pk, actor=request.user, reason=reason)
+        except NotFoundError as exc:
+            raise Http404(exc.message) from exc
         messages.warning(request, f"Request #{pk} rejected.")
         return redirect("requests_app:list")
 
@@ -136,10 +109,11 @@ class MyRequestListView(LoginRequiredMixin, ListView):
     context_object_name = "requests"
 
     def get_queryset(self):
+        from apps.core.utils import get_user_employee_profile
+
         tenant = getattr(self.request, "tenant", None)
-        try:
-            employee = self.request.user.employee_profile
-        except Exception:
+        employee = get_user_employee_profile(self.request.user)
+        if not employee:
             return TokenOpenCloseRequest.objects.none()
         return TokenOpenCloseRequest.objects.filter(
             tenant=tenant, employee=employee
@@ -165,12 +139,14 @@ class MyRequestCreateView(LoginRequiredMixin, CreateView):
         return kwargs
 
     def form_valid(self, form):
+        from apps.core.utils import get_user_employee_profile
+
         tenant = getattr(self.request, "tenant", None)
-        try:
-            form.instance.employee = self.request.user.employee_profile
-        except Exception:
+        employee = get_user_employee_profile(self.request.user)
+        if not employee:
             messages.error(self.request, "You do not have an employee profile.")
             return redirect("requests_app:my_requests")
+        form.instance.employee = employee
 
         form.instance.tenant = tenant
         messages.success(self.request, "Request submitted successfully.")
@@ -192,10 +168,11 @@ class MyRequestCreateView(LoginRequiredMixin, CreateView):
 class MyRequestCancelView(LoginRequiredMixin, View):
     """Employee: cancel their own request (only if before cutoff)."""
     def post(self, request, pk):
+        from apps.core.utils import get_user_employee_profile
+
         tenant = getattr(request, "tenant", None)
-        try:
-            employee = request.user.employee_profile
-        except Exception:
+        employee = get_user_employee_profile(request.user)
+        if not employee:
             messages.error(request, "No employee profile found.")
             return redirect("requests_app:my_requests")
 

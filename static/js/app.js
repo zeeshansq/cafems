@@ -117,9 +117,11 @@
   // ─── CSRF & HTMX Setup ──────────────────────────────────────────────────────
   const CafeMS = {
     getCsrfToken() {
+      const domToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value;
+      if (domToken) return domToken;
       return document.cookie
         .split('; ')
-        .find(row => row.startsWith('csrftoken='))
+        .find(row => row.startsWith('csrftoken=') || row.startsWith('cafems_csrftoken='))
         ?.split('=')[1] || '';
     },
 

@@ -26,15 +26,10 @@ def get_common_report_filters(request):
     dept_id = request.GET.get("department_id")
     q = request.GET.get("q", "").strip()
 
-    try:
-        start_date = datetime.date.fromisoformat(start_date_str) if start_date_str else today.replace(day=1)
-    except (ValueError, TypeError):
-        start_date = today.replace(day=1)
+    from apps.core.utils import parse_date_param
 
-    try:
-        end_date = datetime.date.fromisoformat(end_date_str) if end_date_str else today
-    except (ValueError, TypeError):
-        end_date = today
+    start_date = parse_date_param(start_date_str, default=today.replace(day=1))
+    end_date = parse_date_param(end_date_str, default=today)
 
     all_departments = Department.objects.filter(tenant=tenant).order_by("name")
     all_employees = Employee.objects.filter(tenant=tenant, is_active=True).select_related("department").order_by("full_name")

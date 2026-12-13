@@ -1,7 +1,10 @@
 """Core App – Utility Functions."""
 import datetime
+import logging
 from zoneinfo import ZoneInfo
-from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist
+
+logger = logging.getLogger("cafems")
 
 
 PKT = ZoneInfo("Asia/Karachi")
@@ -49,3 +52,36 @@ def validate_file_upload(file, max_mb: float = 5.0, allowed_types=None):
         raise ValueError(f"File type '{content_type}' is not allowed. Accepted: {', '.join(allowed_types)}")
 
     return True
+
+
+def get_user_employee_profile(user):
+    """Return the linked Employee profile for `user`, or None if none exists."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return None
+    try:
+        return user.employee_profile
+    except ObjectDoesNotExist:
+        return None
+
+
+def parse_month_param(value, default=None):
+    """Parse a YYYY-MM string into the first day of that month, logging invalid input."""
+    if not value:
+        return default
+    try:
+        year, month = map(int, str(value).split("-"))
+        return datetime.date(year, month, 1)
+    except (ValueError, TypeError, IndexError):
+        logger.warning("Invalid month parameter %r; falling back to %s", value, default)
+        return default
+
+
+def parse_date_param(value, default=None):
+    """Parse an ISO YYYY-MM-DD date string, logging invalid input."""
+    if not value:
+        return default
+    try:
+        return datetime.date.fromisoformat(str(value))
+    except (ValueError, TypeError):
+        logger.warning("Invalid date parameter %r; falling back to %s", value, default)
+        return default

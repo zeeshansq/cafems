@@ -575,18 +575,10 @@ class MyBillsView(EmployeeRequiredMixin, ListView):
     context_object_name = "bills"
 
     def get_queryset(self):
+        from .services import published_employee_bills_queryset
+
         tenant = getattr(self.request, "tenant", None)
-        try:
-            employee = self.request.user.employee_profile
-        except Exception:
-            return MonthlyBill.objects.none()
-        from .models import MonthlyBillRun, MonthlyBillRunStatus
-        published_months = MonthlyBillRun.objects.filter(
-            tenant=tenant, status=MonthlyBillRunStatus.PUBLISHED
-        ).values_list("period_start", flat=True)
-        return MonthlyBill.objects.filter(
-            tenant=tenant, employee=employee, period_start__in=published_months
-        ).order_by("-period_start")
+        return published_employee_bills_queryset(tenant, self.request.user).order_by("-period_start")
 
 
 class MyBillDetailView(EmployeeRequiredMixin, DetailView):
@@ -595,18 +587,10 @@ class MyBillDetailView(EmployeeRequiredMixin, DetailView):
     context_object_name = "bill"
 
     def get_queryset(self):
+        from .services import published_employee_bills_queryset
+
         tenant = getattr(self.request, "tenant", None)
-        try:
-            employee = self.request.user.employee_profile
-        except Exception:
-            return MonthlyBill.objects.none()
-        from .models import MonthlyBillRun, MonthlyBillRunStatus
-        published_months = MonthlyBillRun.objects.filter(
-            tenant=tenant, status=MonthlyBillRunStatus.PUBLISHED
-        ).values_list("period_start", flat=True)
-        return MonthlyBill.objects.filter(
-            tenant=tenant, employee=employee, period_start__in=published_months
-        )
+        return published_employee_bills_queryset(tenant, self.request.user)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)

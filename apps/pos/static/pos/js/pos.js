@@ -1,36 +1,10 @@
 /* POS Alpine.js Logic, Quick Tender Buttons & Receipt Dialog */
 
 function showToast(message, type = 'success') {
-  let container = document.getElementById('posToastContainer');
-  if (!container) {
-    container = document.createElement('div');
-    container.id = 'posToastContainer';
-    container.className = 'position-fixed bottom-0 end-0 p-3';
-    container.style.zIndex = '9999';
-    document.body.appendChild(container);
+  if (window.ToastManager) {
+    const mapped = type === 'danger' ? 'error' : type;
+    window.ToastManager.show(message, mapped);
   }
-
-  const bgClass = type === 'success' ? 'bg-success text-white' : (type === 'danger' ? 'bg-danger text-white' : 'bg-primary text-white');
-  const icon = type === 'success' ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill';
-
-  const toastEl = document.createElement('div');
-  toastEl.className = `toast align-items-center ${bgClass} border-0 show shadow-lg mb-2`;
-  toastEl.role = 'alert';
-  toastEl.innerHTML = `
-    <div class="d-flex">
-      <div class="toast-body fw-bold px-3 py-2">
-        <i class="bi ${icon} me-2"></i>${message}
-      </div>
-      <button type="button" class="btn-close btn-close-white me-2 m-auto" onclick="this.closest('.toast').remove()"></button>
-    </div>
-  `;
-
-  container.appendChild(toastEl);
-  setTimeout(() => {
-    if (toastEl && toastEl.parentNode) {
-      toastEl.remove();
-    }
-  }, 4000);
 }
 
 function posCart() {
@@ -60,7 +34,9 @@ function posCart() {
       if (el) {
         try {
           this.allEmployees = JSON.parse(el.textContent);
-        } catch(e) {}
+        } catch (err) {
+          console.error('Failed to parse POS employees data:', err);
+        }
       }
 
       // Hotkey listeners for cashier speed
@@ -279,8 +255,9 @@ function posCart() {
           })
         });
 
-        const data = await response.json();
-        if (response.ok) {
+        const contentType = response.headers.get('content-type') || '';
+        const data = contentType.includes('application/json') ? await response.json() : null;
+        if (response.ok && data) {
           showToast(`Sale completed! Change: ${data.change.toFixed(2)}`, 'success');
           
           if (data.receipt_url) {
@@ -289,7 +266,7 @@ function posCart() {
 
           this.clearCart();
         } else {
-          showToast(data.error || 'Failed to submit sale.', 'danger');
+          showToast((data && data.error) || `Checkout failed (HTTP ${response.status}).`, 'danger');
         }
       } catch (err) {
         showToast('Network error occurred during checkout.', 'danger');
@@ -305,6 +282,11 @@ function posCart() {
 }
 
 function getCsrfToken() {
-  const match = document.cookie.match(/csrftoken=([^;]+)/);
+  const domToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value;
+  if (domToken) return domToken;
+  if (window.CafeMS && typeof window.CafeMS.getCsrfToken === 'function') {
+    return window.CafeMS.getCsrfToken();
+  }
+  const match = document.cookie.match(/(?:^|;\s*)(?:cafems_)?csrftoken=([^;]+)/);
   return match ? match[1] : '';
 }

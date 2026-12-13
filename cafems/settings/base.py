@@ -158,6 +158,7 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
     ],
+    "EXCEPTION_HANDLER": "apps.core.api.exceptions.custom_exception_handler",
 }
 
 # ─── Celery ───────────────────────────────────────────────────────────────────
@@ -191,8 +192,8 @@ SERVER_EMAIL = env("SERVER_EMAIL", default=DEFAULT_FROM_EMAIL)
 SESSION_COOKIE_AGE = env.int("SESSION_COOKIE_AGE", default=86400 * 7)  # 7 days
 SESSION_SAVE_EVERY_REQUEST = True
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
-SESSION_COOKIE_NAME = env("SESSION_COOKIE_NAME", default="cafems_sessionid")
-CSRF_COOKIE_NAME = env("CSRF_COOKIE_NAME", default="cafems_csrftoken")
+SESSION_COOKIE_NAME = env("SESSION_COOKIE_NAME", default="sessionid")
+CSRF_COOKIE_NAME = env("CSRF_COOKIE_NAME", default="csrftoken")
 
 # ─── File Uploads ─────────────────────────────────────────────────────────────
 MAX_UPLOAD_SIZE = env.int("MAX_UPLOAD_SIZE", default=5 * 1024 * 1024)  # 5 MB

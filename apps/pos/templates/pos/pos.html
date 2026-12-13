@@ -11,6 +11,7 @@
 {{ employees_json|json_script:"pos-employees-data" }}
 
 <div x-data="posCart()" class="row g-3" id="posApp">
+  {% csrf_token %}
 
   {# ── Left Column: Categories, Menu Search & Items Grid (7 cols) ──── #}
   <div class="col-lg-7 col-xl-7">

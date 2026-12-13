@@ -180,3 +180,20 @@ class BillingService:
         )
         bill.calculate_totals()
         return bill
+
+
+def published_employee_bills_queryset(tenant, user):
+    """Return published MonthlyBill queryset for the employee linked to `user`."""
+    from apps.core.utils import get_user_employee_profile
+    from .models import MonthlyBill, MonthlyBillRun, MonthlyBillRunStatus
+
+    employee = get_user_employee_profile(user)
+    if not employee:
+        return MonthlyBill.objects.none()
+
+    published_months = MonthlyBillRun.objects.filter(
+        tenant=tenant, status=MonthlyBillRunStatus.PUBLISHED
+    ).values_list("period_start", flat=True)
+    return MonthlyBill.objects.filter(
+        tenant=tenant, employee=employee, period_start__in=published_months
+    )

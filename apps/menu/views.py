@@ -378,20 +378,22 @@ class DailyEstimateRecalculateView(StaffRequiredMixin, View):
         total_expense_str = request.POST.get("total_expense", "0")
         adj_str = request.POST.get("adjustment_amount", "0")
 
+        from decimal import InvalidOperation
+
         try:
             target_date = datetime.date.fromisoformat(date_str) if date_str else datetime.date.today()
         except ValueError:
-            target_date = datetime.date.today()
+            return JsonResponse({"error": "Invalid date format."}, status=400)
 
         try:
-            total_expense = Decimal(total_expense_str)
-        except Exception:
-            total_expense = Decimal("0.00")
+            total_expense = Decimal(total_expense_str or "0")
+        except (InvalidOperation, ValueError, TypeError):
+            return JsonResponse({"error": "Invalid total_expense value."}, status=400)
 
         try:
-            adj = Decimal(adj_str)
-        except Exception:
-            adj = Decimal("0.00")
+            adj = Decimal(adj_str or "0")
+        except (InvalidOperation, ValueError, TypeError):
+            return JsonResponse({"error": "Invalid adjustment_amount value."}, status=400)
 
         tokens = LunchToken.objects.filter(tenant=tenant, date=target_date, status=TokenStatus.ISSUED)
         agg = tokens.aggregate(

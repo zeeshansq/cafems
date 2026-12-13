@@ -17,6 +17,11 @@ from .models import TeaItemSale, PaymentMethod
 from .forms import SaleForm
 
 
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class POSView(StaffRequiredMixin, TemplateView):
     """
     Main POS screen — fast, keyboard/touch-friendly.
@@ -67,44 +72,15 @@ class POSEmployeeLookupView(StaffRequiredMixin, View):
     Returns JSON employee profile data for display in POS checkout panel.
     """
     def get(self, request):
+        from apps.core.exceptions import CafeMSError
+        from .services import lookup_active_employee
+
         tenant = getattr(request, "tenant", None)
-        pno = request.GET.get("pno", "").strip()
-
-        if not pno:
-            return JsonResponse({"found": False, "error": "Please enter a P-Number"})
-
-        employee = (
-            Employee.objects.filter(tenant=tenant, is_active=True)
-            .filter(
-                Q(pno__iexact=pno)
-                | Q(pno__icontains=pno)
-                | Q(register_number__iexact=pno)
-                | Q(full_name__icontains=pno)
-            )
-            .select_related("department", "user")
-            .first()
-        )
-
-        if not employee:
-            return JsonResponse({"found": False, "error": f"No active employee found for '{pno}'"})
-
-        name_parts = employee.full_name.split()
-        initials = "".join([p[0].upper() for p in name_parts[:2]]) if name_parts else "EM"
-
-        return JsonResponse({
-            "found": True,
-            "id": employee.id,
-            "pno": employee.pno or "N/A",
-            "full_name": employee.full_name,
-            "email": employee.email or (employee.user.email if employee.user else ""),
-            "designation": employee.designation or "Employee",
-            "department": employee.department.name if employee.department else "General",
-            "category": employee.get_category_display(),
-            "membership_type": employee.get_membership_type_display(),
-            "membership_status": employee.membership_status,
-            "initials": initials,
-            "photo_url": employee.photo.url if employee.photo else None,
-        })
+        try:
+            payload = lookup_active_employee(tenant, request.GET.get("pno", ""))
+            return JsonResponse(payload)
+        except CafeMSError as exc:
+            return JsonResponse({"found": False, "error": exc.message})
 
 
 class POSSubmitView(StaffRequiredMixin, View):
@@ -113,89 +89,27 @@ class POSSubmitView(StaffRequiredMixin, View):
     Accepts JSON cart items and processes each as a TeaItemSale.
     """
     def post(self, request):
+        from apps.core.exceptions import CafeMSError
+        from .services import process_pos_checkout
+
         tenant = getattr(request, "tenant", None)
         try:
             data = json.loads(request.body)
         except (json.JSONDecodeError, ValueError):
             return JsonResponse({"error": "Invalid JSON"}, status=400)
 
-        cart_items = data.get("items", [])
-        payment_method = data.get("payment_method", PaymentMethod.CASH)
-        amount_paid = data.get("amount_paid", 0)
-        buyer_id = data.get("buyer_id")
-        is_walk_in = not bool(buyer_id)
-
-        if not cart_items:
-            return JsonResponse({"error": "Cart is empty"}, status=400)
-
-        buyer = None
-        if buyer_id:
-            try:
-                buyer = Employee.objects.get(pk=buyer_id, tenant=tenant, is_active=True)
-            except Employee.DoesNotExist:
-                pass
-
-        import uuid
-        order_ref = f"ORD-{uuid.uuid4().hex[:8].upper()}"
-        today = timezone.localdate()
-        created_sales = []
-        total = Decimal("0.00")
-
-        for item_data in cart_items:
-            try:
-                item = TeaItem.objects.get(pk=item_data["id"], tenant=tenant, is_available=True)
-            except TeaItem.DoesNotExist:
-                continue
-
-            qty = max(1, int(item_data.get("qty", 1)))
-            item_total = item.price * qty
-            sale = TeaItemSale.objects.create(
-                tenant=tenant,
-                date=today,
-                item=item,
-                quantity=qty,
-                unit_price=item.price,
-                amount_paid=item_total,
-                payment_method=payment_method,
-                buyer=buyer,
-                is_walk_in=is_walk_in,
-                issued_by=request.user,
-                order_reference=order_ref,
-            )
-            total += item_total
-            created_sales.append({"id": sale.pk, "item": item.name, "qty": qty})
-
         try:
-            amount_paid_dec = Decimal(str(amount_paid or 0))
-        except (ValueError, TypeError):
-            amount_paid_dec = Decimal("0.00")
-
-        if amount_paid_dec <= 0 or amount_paid_dec < total:
-            return JsonResponse({
-                "error": f"Checkout restricted: Amount paid (PKR {amount_paid_dec:.2f}) must be greater than or equal to total bill (PKR {total:.2f})."
-            }, status=400)
-
-        change = float(amount_paid_dec - total)
-
-        # Update note on created sales to persist Tendered cash and Change
-        for sale_dict in created_sales:
-            TeaItemSale.objects.filter(pk=sale_dict["id"]).update(
-                note=f"Tendered:{amount_paid_dec:.2f}|Change:{change:.2f}"
+            result = process_pos_checkout(
+                tenant=tenant,
+                user=request.user,
+                cart_items=data.get("items", []),
+                payment_method=data.get("payment_method", PaymentMethod.CASH),
+                amount_paid=data.get("amount_paid", 0),
+                buyer_id=data.get("buyer_id"),
             )
-
-        receipt_url = f"{reverse_lazy('pos:receipt', kwargs={'order_ref': order_ref})}?paid={amount_paid_dec:.2f}&change={change:.2f}"
-
-        return JsonResponse({
-            "status": "ok",
-            "order_reference": order_ref,
-            "receipt_url": str(receipt_url),
-            "sales_count": len(created_sales),
-            "total": float(total),
-            "amount_paid": float(amount_paid_dec),
-            "change": max(0, change),
-            "items": created_sales,
-            "buyer": buyer.full_name if buyer else "Walk-in Customer",
-        })
+            return JsonResponse(result)
+        except CafeMSError as exc:
+            return JsonResponse({"error": exc.message}, status=400)
 
 
 def get_order_sales_queryset(tenant, order_ref):
@@ -262,28 +176,34 @@ class POSThermalReceiptView(StaffRequiredMixin, TemplateView):
         total_amt = sum(s.quantity * s.unit_price for s in sales) if sales else Decimal("0.00")
         total_qty = sum(s.quantity for s in sales) if sales else 0
 
+        from decimal import InvalidOperation
+
         change_return = Decimal("0.00")
         amount_tendered = total_amt
 
-        # 1. Try URL parameters first
-        paid_param = self.request.GET.get("paid")
-        change_param = self.request.GET.get("change")
-        if change_param is not None:
-            try:
-                change_return = Decimal(str(change_param))
-                if paid_param:
-                    amount_tendered = Decimal(str(paid_param))
-            except (ValueError, TypeError):
-                pass
-        elif first_sale and first_sale.note and "Change:" in first_sale.note:
-            try:
-                parts = dict(p.split(":") for p in first_sale.note.split("|") if ":" in p)
-                if "Change" in parts:
-                    change_return = Decimal(parts["Change"])
-                if "Tendered" in parts:
-                    amount_tendered = Decimal(parts["Tendered"])
-            except Exception:
-                pass
+        if first_sale and first_sale.amount_tendered is not None:
+            amount_tendered = first_sale.amount_tendered
+            change_return = first_sale.change_returned or Decimal("0.00")
+        else:
+            # Backward-compatible read path for query params or historical note-encoded sales
+            paid_param = self.request.GET.get("paid")
+            change_param = self.request.GET.get("change")
+            if change_param is not None:
+                try:
+                    change_return = Decimal(str(change_param))
+                    if paid_param:
+                        amount_tendered = Decimal(str(paid_param))
+                except (InvalidOperation, ValueError, TypeError):
+                    pass
+            elif first_sale and first_sale.note and "Change:" in first_sale.note:
+                try:
+                    parts = dict(p.split(":", 1) for p in first_sale.note.split("|") if ":" in p)
+                    if "Change" in parts:
+                        change_return = Decimal(parts["Change"])
+                    if "Tendered" in parts:
+                        amount_tendered = Decimal(parts["Tendered"])
+                except (InvalidOperation, ValueError):
+                    pass
 
         ctx["page_title"] = f"Thermal Receipt – {order_ref}"
         ctx["order_ref"] = order_ref

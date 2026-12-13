@@ -80,10 +80,9 @@ class EmployeeDashboardView(EmployeeRequiredMixin, TemplateView):
         ctx["page_title"] = "My Dining Dashboard"
         ctx["today"] = today
 
-        try:
-            employee = self.request.user.employee_profile
-        except Exception:
-            employee = None
+        from apps.core.utils import get_user_employee_profile
+
+        employee = get_user_employee_profile(self.request.user)
 
         ctx["employee"] = employee
 
